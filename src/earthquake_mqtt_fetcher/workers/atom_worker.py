@@ -4,7 +4,7 @@ import time
 from random import randrange
 from typing import Any
 
-from earthquake_mqtt_fetcher import __version__, db, jma
+from earthquake_mqtt_fetcher import __version__, db, jma, mqtt
 from earthquake_mqtt_fetcher.config import settings
 from earthquake_mqtt_fetcher.logging import configure_logging, get_logger
 
@@ -45,6 +45,8 @@ def main() -> None:
     if settings.reset_every_run:
         jma.clear_state(NAME)
     db.initialize()
+    if settings.send_mqtt:
+        mqtt.configure(NAME)
     log.info("Starting Atom worker version %s", __version__)
     while True:
         try:

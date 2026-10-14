@@ -50,6 +50,7 @@ def main() -> None:
     messages = build_messages()
     log.info("Publishing %s Home Assistant discovery messages", len(messages))
     mqtt.publish(messages)
+    mqtt.close()
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ managed by `supervisord`:
 src/earthquake_mqtt_fetcher/
   config.py        Pydantic settings (env-driven)
   logging.py       Logging helper
-  db.py            SQLite connection + schema (one row per eid + prefecture)
+  db.py            SQLite connection + linked earthquake/prefecture history
   mqtt.py          MQTT transport
   prefectures.py   Prefecture ISO-code lookup
   jma.py           Feed fetch/parse + earthquake publishing
@@ -49,14 +49,34 @@ All configuration comes from environment variables (defined in
 
 ## What gets stored
 
-The `earthquakes` table keeps **one row per (earthquake, prefecture)** so every
-affected prefecture is recorded:
+The `earthquakes` table keeps **one parent row per earthquake** (`eid`), with
+the overall maximum intensity, magnitude, region, source, and timestamps from
+the most recently processed result.
 
-`eid, prefecture, prefecture_code, intensity, max_intensity, magnitude, region,
-source, observed_at, reported_at, created_at`
+The `prefecture_observations` table keeps **every distinct prefecture report**:
 
-On first start against an old database, the previous single-row-per-`eid` table
-is dropped and recreated automatically.
+`id, eid, prefecture, prefecture_code, intensity, max_intensity, magnitude, region,
+source, observed_at, reported_at, created_at, report_marker`
+
+Each observation's `eid` is a foreign key to `earthquakes.eid`. `intensity` is
+the prefecture's maximum; `max_intensity` is the overall earthquake maximum.
+`observed_at` is the earthquake time, `reported_at` is the JMA report time,
+and `created_at` is the local processing time. `report_marker` holds the JSON
+feed's `ctt` value (empty for Atom reports).
+
+Revisions are retained, not overwritten. Reprocessing the same combination of
+earthquake, prefecture, source, report time, and report marker does not duplicate
+an observation, even if its local processing time changes. Missing source,
+report time, and report marker values use empty strings for deduplication.
+JSON and Atom reports are stored separately.
+
+On first start against an old database, **all existing earthquake history is
+deleted** and the tables are recreated with the linked schema. No migration or
+backup is performed. Subsequent starts preserve the newly collected history.
+
+Both workers save their parsed prefecture results even with MQTT disabled.
+The existing first-run baseline behavior is unchanged: historical feed entries
+are skipped when a worker has no saved state.
 
 ## Home Assistant
 

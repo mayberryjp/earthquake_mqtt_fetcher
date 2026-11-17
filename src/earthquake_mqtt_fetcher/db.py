@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS earthquakes (
     max_intensity INTEGER,
     magnitude TEXT,
     region TEXT,
+    latitude REAL,
+    longitude REAL,
     source TEXT,
     observed_at TEXT,
     reported_at TEXT,
@@ -44,12 +46,15 @@ CREATE TABLE IF NOT EXISTS prefecture_observations (
 
 _UPSERT_EVENT = """
 INSERT INTO earthquakes (
-    eid, max_intensity, magnitude, region, source, observed_at, reported_at, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    eid, max_intensity, magnitude, region, latitude, longitude,
+    source, observed_at, reported_at, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (eid) DO UPDATE SET
     max_intensity = excluded.max_intensity,
     magnitude = excluded.magnitude,
     region = excluded.region,
+    latitude = COALESCE(excluded.latitude, earthquakes.latitude),
+    longitude = COALESCE(excluded.longitude, earthquakes.longitude),
     source = excluded.source,
     observed_at = excluded.observed_at,
     reported_at = excluded.reported_at,
@@ -85,6 +90,10 @@ def initialize() -> None:
                 conn.execute("DROP TABLE earthquakes")
             conn.execute(_SCHEMA)
             conn.execute(_OBSERVATIONS_SCHEMA)
+            columns = {column[1] for column in conn.execute("PRAGMA table_info(earthquakes)")}
+            for name in ("latitude", "longitude"):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE earthquakes ADD COLUMN {name} REAL")
     finally:
         conn.close()
 
@@ -116,6 +125,8 @@ def _save_row(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
                 "max_intensity",
                 "magnitude",
                 "region",
+                "latitude",
+                "longitude",
                 "source",
                 "observed_at",
                 "reported_at",
@@ -142,8 +153,13 @@ def _save_row(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
     )
 
 
-def record_earthquakes(items: Iterable[dict[str, Any]]) -> None:
-    rows = [_row(item) for item in items]
+def record_earthquakes(
+    items: Iterable[dict[str, Any]],
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
+) -> None:
+    rows = [dict(_row(item), latitude=latitude, longitude=longitude) for item in items]
     if not rows:
         return
     conn = get_connection()

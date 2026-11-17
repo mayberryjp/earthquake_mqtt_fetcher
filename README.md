@@ -53,6 +53,14 @@ The `earthquakes` table keeps **one parent row per earthquake** (`eid`), with
 the overall maximum intensity, magnitude, region, source, and timestamps from
 the most recently processed result.
 
+Epicenter `latitude` and `longitude` are stored as decimal degrees in this parent
+row, parsed from JMA's JSON `cod` or Atom XML hypocenter coordinates. These are
+database-only fields: MQTT payloads and Home Assistant entities are unchanged.
+Missing or invalid coordinates remain `NULL`; reports without coordinates do not
+erase previously stored coordinates. Invalid nonempty coordinates are logged.
+Existing linked databases gain these columns automatically without losing history;
+older rows remain `NULL` until a report supplies coordinates.
+
 The `prefecture_observations` table keeps **every distinct prefecture report**:
 
 `id, eid, prefecture, prefecture_code, intensity, max_intensity, magnitude, region,
@@ -70,7 +78,7 @@ an observation, even if its local processing time changes. Missing source,
 report time, and report marker values use empty strings for deduplication.
 JSON and Atom reports are stored separately.
 
-On first start against an old database, **all existing earthquake history is
+On first start against a database predating the linked schema, **all existing earthquake history is
 deleted** and the tables are recreated with the linked schema. No migration or
 backup is performed. Subsequent starts preserve the newly collected history.
 

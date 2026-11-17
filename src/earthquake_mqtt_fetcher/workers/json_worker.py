@@ -32,7 +32,9 @@ def run_once() -> None:
         if settings.send_mqtt:
             for item in group["items"]:
                 jma.publish_quake(item)
-        db.record_earthquakes(group["items"])
+        db.record_earthquakes(
+            group["items"], latitude=group["latitude"], longitude=group["longitude"]
+        )
         published.extend(group["items"])
         state["last_seen"] = group["marker"]
         jma.save_state(NAME, state)

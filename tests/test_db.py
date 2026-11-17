@@ -139,6 +139,42 @@ def test_observations_require_existing_parent() -> None:
         )
 
 
+def test_coordinates_survive_missing_reports_and_accept_revisions() -> None:
+    db.initialize()
+    item = _item("Fukushima", "07", 1)
+    db.record_earthquakes([item], latitude=37.2, longitude=136.7)
+    db.record_earthquakes([item])
+    with closing(db.get_connection()) as conn:
+        assert conn.execute("SELECT latitude, longitude FROM earthquakes").fetchone() == (
+            37.2, 136.7
+        )
+    db.record_earthquakes([item], latitude=-12.3, longitude=-76.5)
+    with closing(db.get_connection()) as conn:
+        assert conn.execute("SELECT latitude, longitude FROM earthquakes").fetchone() == (
+            -12.3, -76.5
+        )
+
+
+def test_initialize_adds_coordinates_without_losing_linked_history() -> None:
+    db.initialize()
+    db.record_earthquakes([_item("Fukushima", "07", 1)])
+    with closing(db.get_connection()) as conn, conn:
+        conn.execute("ALTER TABLE earthquakes DROP COLUMN latitude")
+        conn.execute("ALTER TABLE earthquakes DROP COLUMN longitude")
+
+    db.initialize()
+    db.initialize()
+
+    with closing(db.get_connection()) as conn:
+        assert conn.execute("SELECT eid, latitude, longitude FROM earthquakes").fetchall() == [
+            ("E1", None, None)
+        ]
+        assert conn.execute(
+            "SELECT eid, prefecture, intensity FROM prefecture_observations"
+        ).fetchall() == [("E1", "Fukushima", 1)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
 @pytest.mark.parametrize("per_prefecture", [False, True])
 def test_initialize_discards_old_history_only_once(per_prefecture: bool) -> None:
     with closing(db.get_connection()) as conn, conn:

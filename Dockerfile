@@ -22,4 +22,4 @@ RUN useradd -m appuser \
  && chown -R appuser /data
 USER appuser
 
-CMD ["supervisord", "-c", "/app/supervisord.conf", "-n"]
+CMD ["python", "-m", "earthquake_mqtt_fetcher"]

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from pydantic import Field
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +28,33 @@ class Settings(BaseSettings):
     poll_interval_max: int = Field(60, validation_alias="POLL_INTERVAL_MAX")
 
     log_level: str = Field("INFO", validation_alias="LOG_LEVEL")
+
+    mode: Literal["sender", "receiver"] = Field("sender", validation_alias="MODE")
+    receiver_urls: str = Field("", validation_alias="RECEIVER_URLS")
+    receiver_port: int = Field(8080, ge=1, le=65535, validation_alias="RECEIVER_PORT")
+
+    @field_validator("receiver_urls")
+    @classmethod
+    def validate_receiver_urls(cls, value: str) -> str:
+        for url in value.split(","):
+            if not url.strip():
+                continue
+            parsed = urlsplit(url.strip())
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("RECEIVER_URLS must contain comma-separated HTTP(S) endpoint URLs")
+            _ = parsed.port
+        return value
+
+    @property
+    def receivers(self) -> list[str]:
+        return list(dict.fromkeys(url.strip() for url in self.receiver_urls.split(",") if url.strip()))
 
 
 settings = Settings()

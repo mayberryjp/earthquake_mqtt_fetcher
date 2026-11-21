@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
@@ -69,6 +70,14 @@ INSERT INTO prefecture_observations (
 ON CONFLICT (eid, prefecture, source, reported_at, report_marker) DO NOTHING
 """
 
+_OUTBOX_SCHEMA = """
+CREATE TABLE IF NOT EXISTS receiver_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    receiver_url TEXT NOT NULL,
+    payload TEXT NOT NULL
+)
+"""
+
 
 def get_connection() -> sqlite3.Connection:
     Path(settings.database).parent.mkdir(parents=True, exist_ok=True)
@@ -90,6 +99,11 @@ def initialize() -> None:
                 conn.execute("DROP TABLE earthquakes")
             conn.execute(_SCHEMA)
             conn.execute(_OBSERVATIONS_SCHEMA)
+            conn.execute(_OUTBOX_SCHEMA)
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS receiver_outbox_url_id "
+                "ON receiver_outbox (receiver_url, id)"
+            )
             columns = {column[1] for column in conn.execute("PRAGMA table_info(earthquakes)")}
             for name in ("latitude", "longitude"):
                 if name not in columns:
@@ -159,12 +173,33 @@ def record_earthquakes(
     latitude: float | None = None,
     longitude: float | None = None,
 ) -> None:
+    items = list(items)
     rows = [dict(_row(item), latitude=latitude, longitude=longitude) for item in items]
     if not rows:
         return
     conn = get_connection()
     try:
         with conn:
+            receivers = settings.receivers if settings.mode == "sender" else []
+            if receivers:
+                # Decide "new earthquake" and enqueue atomically with the local write.
+                conn.execute("BEGIN IMMEDIATE")
+                groups: dict[str, list[dict[str, Any]]] = {}
+                for item in items:
+                    groups.setdefault(item["jma_eid"], []).append(item)
+                for eid, group in groups.items():
+                    is_new = conn.execute(
+                        "SELECT 1 FROM earthquakes WHERE eid = ?", (eid,)
+                    ).fetchone() is None
+                    if is_new or any((item.get("max_intensity") or 0) > 0 for item in group):
+                        payload = json.dumps(
+                            {"items": group, "latitude": latitude, "longitude": longitude},
+                            allow_nan=False,
+                        )
+                        conn.executemany(
+                            "INSERT INTO receiver_outbox (receiver_url, payload) VALUES (?, ?)",
+                            [(url, payload) for url in receivers],
+                        )
             for row in rows:
                 _save_row(conn, row)
     finally:

@@ -89,6 +89,7 @@ def test_workers_store_epicenter_without_publishing_it(
 ) -> None:
     monkeypatch.setattr(settings, "database", str(tmp_path / "test.db"))
     monkeypatch.setattr(settings, "send_mqtt", True)
+    monkeypatch.setattr(settings, "receiver_urls", "http://receiver/earthquakes")
     monkeypatch.setattr(jma, "load_state", lambda name: {"last_seen": "0"})
     monkeypatch.setattr(jma, "save_state", lambda *args: None)
     monkeypatch.setattr(jma, "feed_modified", lambda *args: True)
@@ -123,6 +124,10 @@ def test_workers_store_epicenter_without_publishing_it(
         assert conn.execute("SELECT latitude, longitude FROM earthquakes").fetchall() == [
             (37.2, 136.7)
         ]
+        forwarded = conn.execute("SELECT payload FROM receiver_outbox").fetchall()
+        assert len(forwarded) == 1
+        assert json.loads(forwarded[0][0])["latitude"] == 37.2
+        assert json.loads(forwarded[0][0])["longitude"] == 136.7
     payloads = [json.loads(payload) for topic, payload, _ in messages if topic.startswith("earthquake/")]
     assert payloads
     for payload in payloads:

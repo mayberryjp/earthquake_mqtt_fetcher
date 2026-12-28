@@ -80,6 +80,17 @@ def test_record_earthquakes_deduplicates_reprocessing() -> None:
     assert rows == [(1, "2026-01-01T00:05:00+09:00")]
 
 
+@pytest.mark.parametrize("blank", ["", None])
+def test_blank_region_does_not_replace_saved_name(blank: str | None) -> None:
+    db.initialize()
+    item = _item("Fukushima", "07", 1)
+    db.record_earthquakes([item])
+    db.record_earthquakes([{**item, "jma_en_anm": blank}])
+
+    with closing(db.get_connection()) as conn:
+        assert conn.execute("SELECT region FROM earthquakes").fetchone() == ("Region",)
+
+
 @pytest.mark.parametrize("changed_field", ["jma_rdt", "jma_ctt", "source"])
 def test_record_earthquakes_preserves_distinct_reports(changed_field: str) -> None:
     db.initialize()

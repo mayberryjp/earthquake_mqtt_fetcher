@@ -83,6 +83,22 @@ def test_json_epicenter_is_separate_from_mqtt_items(
         assert "longitude" not in item
 
 
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [("743", "Amakusa and Ashikita Region,  Kumamoto Prefecture"), ("000", None)],
+)
+def test_atom_region_is_never_japanese(code: str, expected: str | None) -> None:
+    items = jma.parse_atom_xml(f"""
+        <Report><Body>
+          <Earthquake><Hypocenter><Area>
+            <Name>熊本県天草・芦北地方</Name><Code type="震央地名">{code}</Code>
+          </Area></Hypocenter></Earthquake>
+          <Intensity><Observation><Pref><Code>43</Code></Pref></Observation></Intensity>
+        </Body></Report>
+    """)
+    assert [item["jma_en_anm"] for item in items] == [expected]
+
+
 @pytest.mark.parametrize("worker", [json_worker, atom_worker])
 def test_workers_store_epicenter_without_publishing_it(
     worker: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

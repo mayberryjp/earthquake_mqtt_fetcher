@@ -53,7 +53,7 @@ INSERT INTO earthquakes (
 ON CONFLICT (eid) DO UPDATE SET
     max_intensity = excluded.max_intensity,
     magnitude = excluded.magnitude,
-    region = excluded.region,
+    region = COALESCE(NULLIF(excluded.region, ''), earthquakes.region),
     latitude = COALESCE(excluded.latitude, earthquakes.latitude),
     longitude = COALESCE(excluded.longitude, earthquakes.longitude),
     source = excluded.source,

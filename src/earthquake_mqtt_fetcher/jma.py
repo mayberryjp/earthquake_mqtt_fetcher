@@ -4,6 +4,8 @@ import json
 import re
 import uuid
 from datetime import datetime
+from functools import lru_cache
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -243,6 +245,22 @@ def _atom_magnitude(body: dict[str, Any]) -> Any:
     return magnitude
 
 
+@lru_cache(maxsize=1)
+def _epicenter_names() -> dict[str, str]:
+    # Area code -> English name, from https://www.data.jma.go.jp/developer/multilingual.html
+    raw = files("earthquake_mqtt_fetcher").joinpath("data", "epicenters.json")
+    names: dict[str, str] = json.loads(raw.read_text(encoding="utf-8"))
+    return names
+
+
+def _atom_region(body: dict[str, Any]) -> str | None:
+    """English epicenter name; the Atom report itself only names it in Japanese."""
+    code = _get_in(body, "Earthquake", "Hypocenter", "Area", "Code")
+    if isinstance(code, dict):
+        code = code.get("#text")
+    return _epicenter_names().get(str(code))
+
+
 def parse_atom_xml(xml_text: str | bytes) -> list[dict[str, Any]]:
     items, _, _ = _parse_atom_report(xml_text)
     return items
@@ -258,7 +276,7 @@ def _parse_atom_report(
     prefs = observation.get("Pref")
     if not prefs:
         return [], None, None
-    region = _get_in(body, "Earthquake", "Hypocenter", "Area", "Name")
+    region = _atom_region(body)
     coordinate = _get_in(body, "Earthquake", "Hypocenter", "Area", "jmx_eb:Coordinate")
     if isinstance(coordinate, dict):
         coordinate = coordinate.get("#text")

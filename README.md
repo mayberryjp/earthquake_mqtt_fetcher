@@ -24,6 +24,7 @@ src/earthquake_mqtt_fetcher/
     json_worker.py
     atom_worker.py
 data/prefecture.json
+data/epicenters.json  JMA epicenter area code -> English name (for Atom reports)
 supervisord.conf
 Dockerfile
 docker-compose.yml

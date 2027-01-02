@@ -80,19 +80,26 @@ def parse_intensity(value: Any) -> int | None:
     return int(digits) if digits else None
 
 
-def _parse_coordinates(value: Any) -> tuple[float | None, float | None]:
+def _parse_coordinates(value: Any) -> tuple[float | None, float | None, float | None]:
+    """Return latitude, longitude and depth in kilometers."""
     if value is None or value == "":
-        return None, None
+        return None, None, None
     match = re.fullmatch(
-        r"([+-]\d{2}(?:\.\d+)?)([+-]\d{3}(?:\.\d+)?)(?:[+-]\d+(?:\.\d+)?)?/",
+        r"([+-]\d{2}(?:\.\d+)?)([+-]\d{3}(?:\.\d+)?)([+-]\d+(?:\.\d+)?)?/",
         str(value),
     )
     if match:
         latitude, longitude = float(match[1]), float(match[2])
         if -90 <= latitude <= 90 and -180 <= longitude <= 180:
-            return latitude, longitude
+            depth = None
+            if match[3]:
+                # JMA gives height in meters, so depth is negative; +0 means very shallow.
+                kilometers = (0 - float(match[3])) / 1000
+                if 0 <= kilometers <= 1000:
+                    depth = kilometers
+            return latitude, longitude, depth
     log.warning("Invalid epicenter coordinates: %r", value)
-    return None, None
+    return None, None, None
 
 
 def _parse_datetime(value: Any) -> datetime | None:
@@ -193,13 +200,14 @@ def parse_json(raw: list[dict[str, Any]], last_seen: str) -> list[dict[str, Any]
                 )
             )
         if items:
-            latitude, longitude = _parse_coordinates(quake.get("cod"))
+            latitude, longitude, depth = _parse_coordinates(quake.get("cod"))
             groups.append(
                 {
                     "marker": str(quake.get("ctt", "")),
                     "items": items,
                     "latitude": latitude,
                     "longitude": longitude,
+                    "depth": depth,
                 }
             )
     return groups
@@ -262,25 +270,25 @@ def _atom_region(body: dict[str, Any]) -> str | None:
 
 
 def parse_atom_xml(xml_text: str | bytes) -> list[dict[str, Any]]:
-    items, _, _ = _parse_atom_report(xml_text)
+    items, _, _, _ = _parse_atom_report(xml_text)
     return items
 
 
 def _parse_atom_report(
     xml_text: str | bytes,
-) -> tuple[list[dict[str, Any]], float | None, float | None]:
+) -> tuple[list[dict[str, Any]], float | None, float | None, float | None]:
     document = xmltodict.parse(xml_text, force_list={"Pref"})
     head = _get_in(document, "Report", "Head") or {}
     body = _get_in(document, "Report", "Body") or {}
     observation = _get_in(body, "Intensity", "Observation") or {}
     prefs = observation.get("Pref")
     if not prefs:
-        return [], None, None
+        return [], None, None, None
     region = _atom_region(body)
     coordinate = _get_in(body, "Earthquake", "Hypocenter", "Area", "jmx_eb:Coordinate")
     if isinstance(coordinate, dict):
         coordinate = coordinate.get("#text")
-    latitude, longitude = _parse_coordinates(coordinate)
+    latitude, longitude, depth = _parse_coordinates(coordinate)
     items: list[dict[str, Any]] = []
     for pref in prefs:
         if prefectures.lookup_name(pref.get("Code")) is None:
@@ -299,7 +307,7 @@ def _parse_atom_report(
                 source=ATOM_URL,
             )
         )
-    return items, latitude, longitude
+    return items, latitude, longitude, depth
 
 
 def parse_atom(feed: Any, last_seen: str) -> list[dict[str, Any]]:
@@ -313,7 +321,7 @@ def parse_atom(feed: Any, last_seen: str) -> list[dict[str, Any]]:
     for entry in entries:
         try:
             xml_text = fetch_atom_entry(entry.get("id"))
-            items, latitude, longitude = _parse_atom_report(xml_text)
+            items, latitude, longitude, depth = _parse_atom_report(xml_text)
         except (requests.RequestException, ValueError):
             log.exception("Failed to fetch or parse atom entry %s", entry.get("id"))
             continue
@@ -324,6 +332,7 @@ def parse_atom(feed: Any, last_seen: str) -> list[dict[str, Any]]:
                     "items": items,
                     "latitude": latitude,
                     "longitude": longitude,
+                    "depth": depth,
                 }
             )
     return groups

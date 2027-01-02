@@ -62,25 +62,27 @@ def test_parse_intensity_handles_scale_suffixes() -> None:
 @pytest.mark.parametrize(
     ("coordinate", "expected"),
     [
-        ("+37.2+136.7-10000/", (37.2, 136.7)),
-        ("-12.345-076.543+0/", (-12.345, -76.543)),
-        ("+00.0+000.0/", (0.0, 0.0)),
-        (None, (None, None)),
-        ("", (None, None)),
-        ("invalid", (None, None)),
-        ("+91.0+181.0-10000/", (None, None)),
+        ("+37.2+136.7-10000/", (37.2, 136.7, 10.0)),
+        ("-12.345-076.543+0/", (-12.345, -76.543, 0.0)),
+        ("+00.0+000.0/", (0.0, 0.0, None)),
+        ("+37.2+136.7+500/", (37.2, 136.7, None)),
+        (None, (None, None, None)),
+        ("", (None, None, None)),
+        ("invalid", (None, None, None)),
+        ("+91.0+181.0-10000/", (None, None, None)),
     ],
 )
 def test_json_epicenter_is_separate_from_mqtt_items(
-    coordinate: str | None, expected: tuple[float | None, float | None]
+    coordinate: str | None, expected: tuple[float | None, float | None, float | None]
 ) -> None:
     original = jma.parse_json(SAMPLE, "0")[0]
     group = jma.parse_json([{**SAMPLE[0], "cod": coordinate}], "0")[0]
-    assert (group["latitude"], group["longitude"]) == expected
+    assert (group["latitude"], group["longitude"], group["depth"]) == expected
     for item, original_item in zip(group["items"], original["items"], strict=True):
         assert item.keys() == original_item.keys()
         assert "latitude" not in item
         assert "longitude" not in item
+        assert "depth" not in item
 
 
 @pytest.mark.parametrize(
@@ -137,15 +139,17 @@ def test_workers_store_epicenter_without_publishing_it(
         atom_worker.run_once()
 
     with closing(db.get_connection()) as conn:
-        assert conn.execute("SELECT latitude, longitude FROM earthquakes").fetchall() == [
-            (37.2, 136.7)
+        assert conn.execute("SELECT latitude, longitude, depth FROM earthquakes").fetchall() == [
+            (37.2, 136.7, 10.0)
         ]
         forwarded = conn.execute("SELECT payload FROM receiver_outbox").fetchall()
         assert len(forwarded) == 1
         assert json.loads(forwarded[0][0])["latitude"] == 37.2
         assert json.loads(forwarded[0][0])["longitude"] == 136.7
+        assert json.loads(forwarded[0][0])["depth"] == 10.0
     payloads = [json.loads(payload) for topic, payload, _ in messages if topic.startswith("earthquake/")]
     assert payloads
     for payload in payloads:
         assert "latitude" not in payload
         assert "longitude" not in payload
+        assert "depth" not in payload

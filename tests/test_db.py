@@ -172,18 +172,36 @@ def test_initialize_adds_coordinates_without_losing_linked_history() -> None:
     with closing(db.get_connection()) as conn, conn:
         conn.execute("ALTER TABLE earthquakes DROP COLUMN latitude")
         conn.execute("ALTER TABLE earthquakes DROP COLUMN longitude")
+        conn.execute("ALTER TABLE earthquakes DROP COLUMN depth")
 
     db.initialize()
     db.initialize()
 
     with closing(db.get_connection()) as conn:
-        assert conn.execute("SELECT eid, latitude, longitude FROM earthquakes").fetchall() == [
-            ("E1", None, None)
-        ]
+        assert conn.execute(
+            "SELECT eid, latitude, longitude, depth FROM earthquakes"
+        ).fetchall() == [("E1", None, None, None)]
         assert conn.execute(
             "SELECT eid, prefecture, intensity FROM prefecture_observations"
         ).fetchall() == [("E1", "Fukushima", 1)]
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_initialize_adds_depth_and_keeps_coordinates() -> None:
+    db.initialize()
+    item = _item("Fukushima", "07", 1)
+    db.record_earthquakes([item], latitude=37.2, longitude=136.7)
+    with closing(db.get_connection()) as conn, conn:
+        conn.execute("ALTER TABLE earthquakes DROP COLUMN depth")
+
+    db.initialize()
+    db.record_earthquakes([item], depth=10.0)
+    db.record_earthquakes([item])
+
+    with closing(db.get_connection()) as conn:
+        assert conn.execute("SELECT latitude, longitude, depth FROM earthquakes").fetchone() == (
+            37.2, 136.7, 10.0
+        )
 
 
 @pytest.mark.parametrize("per_prefecture", [False, True])

@@ -33,7 +33,10 @@ def run_once() -> None:
             for item in group["items"]:
                 jma.publish_quake(item)
         db.record_earthquakes(
-            group["items"], latitude=group["latitude"], longitude=group["longitude"]
+            group["items"],
+            latitude=group["latitude"],
+            longitude=group["longitude"],
+            depth=group["depth"],
         )
         published.extend(group["items"])
         state["last_seen"] = group["marker"]

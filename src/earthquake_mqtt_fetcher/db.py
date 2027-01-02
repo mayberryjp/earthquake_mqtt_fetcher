@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS earthquakes (
     region TEXT,
     latitude REAL,
     longitude REAL,
+    depth REAL,
     source TEXT,
     observed_at TEXT,
     reported_at TEXT,
@@ -47,15 +48,16 @@ CREATE TABLE IF NOT EXISTS prefecture_observations (
 
 _UPSERT_EVENT = """
 INSERT INTO earthquakes (
-    eid, max_intensity, magnitude, region, latitude, longitude,
+    eid, max_intensity, magnitude, region, latitude, longitude, depth,
     source, observed_at, reported_at, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (eid) DO UPDATE SET
     max_intensity = excluded.max_intensity,
     magnitude = excluded.magnitude,
     region = COALESCE(NULLIF(excluded.region, ''), earthquakes.region),
     latitude = COALESCE(excluded.latitude, earthquakes.latitude),
     longitude = COALESCE(excluded.longitude, earthquakes.longitude),
+    depth = COALESCE(excluded.depth, earthquakes.depth),
     source = excluded.source,
     observed_at = excluded.observed_at,
     reported_at = excluded.reported_at,
@@ -105,7 +107,7 @@ def initialize() -> None:
                 "ON receiver_outbox (receiver_url, id)"
             )
             columns = {column[1] for column in conn.execute("PRAGMA table_info(earthquakes)")}
-            for name in ("latitude", "longitude"):
+            for name in ("latitude", "longitude", "depth"):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE earthquakes ADD COLUMN {name} REAL")
     finally:
@@ -141,6 +143,7 @@ def _save_row(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
                 "region",
                 "latitude",
                 "longitude",
+                "depth",
                 "source",
                 "observed_at",
                 "reported_at",
@@ -172,9 +175,12 @@ def record_earthquakes(
     *,
     latitude: float | None = None,
     longitude: float | None = None,
+    depth: float | None = None,
 ) -> None:
     items = list(items)
-    rows = [dict(_row(item), latitude=latitude, longitude=longitude) for item in items]
+    rows = [
+        dict(_row(item), latitude=latitude, longitude=longitude, depth=depth) for item in items
+    ]
     if not rows:
         return
     conn = get_connection()
@@ -193,7 +199,12 @@ def record_earthquakes(
                     ).fetchone() is None
                     if is_new or any((item.get("max_intensity") or 0) > 0 for item in group):
                         payload = json.dumps(
-                            {"items": group, "latitude": latitude, "longitude": longitude},
+                            {
+                                "items": group,
+                                "latitude": latitude,
+                                "longitude": longitude,
+                                "depth": depth,
+                            },
                             allow_nan=False,
                         )
                         conn.executemany(

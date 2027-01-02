@@ -57,13 +57,19 @@ The `earthquakes` table keeps **one parent row per earthquake** (`eid`), with
 the overall maximum intensity, magnitude, region, source, and timestamps from
 the most recently processed result.
 
-Epicenter `latitude` and `longitude` are stored as decimal degrees in this parent
-row, parsed from JMA's JSON `cod` or Atom XML hypocenter coordinates. These are
-database-only fields: MQTT payloads and Home Assistant entities are unchanged.
-Missing or invalid coordinates remain `NULL`; reports without coordinates do not
-erase previously stored coordinates. Invalid nonempty coordinates are logged.
-Existing linked databases gain these columns automatically without losing history;
-older rows remain `NULL` until a report supplies coordinates.
+Epicenter `latitude` and `longitude` are stored as decimal degrees, and `depth`
+in kilometers (`0` means very shallow), in this parent row, parsed from JMA's
+JSON `cod` or Atom XML hypocenter coordinates. These are database and receiver
+fields: MQTT payloads and Home Assistant entities are unchanged.
+Missing or invalid values remain `NULL`; reports without them do not erase
+previously stored values. Invalid nonempty coordinates are logged.
+
+### Database migration
+
+Existing linked databases gain any missing `latitude`, `longitude`, and `depth`
+columns automatically when a sender or receiver starts, without losing history.
+No manual step is needed. Older rows remain `NULL` until a report supplies the
+values.
 
 The `prefecture_observations` table keeps **every distinct prefecture report**:
 
@@ -104,7 +110,8 @@ The default `MODE: sender` keeps existing polling, first-run baseline, database,
 and MQTT behavior. With `RECEIVER_URLS` configured, every newly stored earthquake
 ID is forwarded regardless of intensity. Reports for existing IDs are forwarded
 when overall `max_intensity > 0`. Each forwarded report includes all its prefecture
-observations (including zero-intensity prefectures) and epicenter coordinates.
+observations (including zero-intensity prefectures) and epicenter coordinates and
+depth.
 Only parsed reports with prefecture observations are stored or forwarded; skipped
 historical entries and MQTT resets are not forwarded.
 
@@ -144,9 +151,14 @@ Receivers accept `POST /earthquakes` with `Content-Type: application/json`:
     }
   ],
   "latitude": 37.2,
-  "longitude": 136.7
+  "longitude": 136.7,
+  "depth": 10
 }
 ```
+
+**Upgrade receivers before the sender.** An older receiver rejects reports that
+contain `depth` with HTTP 400; the sender keeps them queued and retries until the
+receiver is upgraded. An upgraded receiver still accepts reports without `depth`.
 
 Items use the sender's existing parsed fields, including magnitude, region,
 timestamps, and report marker. A successful response is sent only after the

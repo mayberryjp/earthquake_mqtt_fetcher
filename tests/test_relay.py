@@ -80,7 +80,7 @@ def test_forward_new_zero_and_positive_updates_only(monkeypatch: pytest.MonkeyPa
         "http://one/earthquakes", "http://two/earthquakes",
     ]
     assert json.loads(rows[0][1]) == {
-        "items": [first], "latitude": 37.2, "longitude": 136.7
+        "items": [first], "latitude": 37.2, "longitude": 136.7, "depth": None
     }
     assert json.loads(rows[2][1])["items"][0]["prefecture_maxi"] == 0
 
@@ -112,15 +112,16 @@ def test_http_receiver_preserves_history_and_coordinates(
 ) -> None:
     monkeypatch.setattr(settings, "mode", "receiver")
     first = item(intensity=2)
-    report = {"items": [first], "latitude": 37.2, "longitude": 136.7}
+    report = {"items": [first], "latitude": 37.2, "longitude": 136.7, "depth": 10}
     for _ in range(2):
         assert requests.post(endpoint, json=report, timeout=5).status_code == 200
     revised = {**first, "max_intensity": 4, "jma_ctt": "report-2"}
+    # Deliveries queued by an older sender have no depth.
     assert requests.post(endpoint, json={"items": [revised]}, timeout=5).status_code == 200
     with closing(db.get_connection()) as conn:
         assert conn.execute(
-            "SELECT eid, max_intensity, latitude, longitude, created_at FROM earthquakes"
-        ).fetchall() == [("E1", 4, 37.2, 136.7, first["mqtt_timestamp"])]
+            "SELECT eid, max_intensity, latitude, longitude, depth, created_at FROM earthquakes"
+        ).fetchall() == [("E1", 4, 37.2, 136.7, 10.0, first["mqtt_timestamp"])]
         assert conn.execute(
             "SELECT intensity, max_intensity, report_marker FROM prefecture_observations ORDER BY id"
         ).fetchall() == [(0, 2, "report-1"), (0, 4, "report-2")]
@@ -131,6 +132,7 @@ def test_http_receiver_preserves_history_and_coordinates(
     {"items": []},
     {"items": [item(), {**item("E2"), "jma_eid": None}]},
     {"items": [item()], "latitude": 91},
+    {"items": [item()], "depth": -1},
     {"items": [{**item(), "max_intensity": "2"}]},
 ])
 def test_http_receiver_rejects_invalid_batch_without_writes(

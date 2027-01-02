@@ -41,6 +41,7 @@ class Report(BaseModel):
     items: list[Observation] = Field(min_length=1)
     latitude: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
     longitude: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)
+    depth: float | None = Field(None, ge=0, le=1000, allow_inf_nan=False)
 
 
 class ReceiverHandler(BaseHTTPRequestHandler):
@@ -81,6 +82,7 @@ class ReceiverHandler(BaseHTTPRequestHandler):
                 [item.model_dump() for item in report.items],
                 latitude=report.latitude,
                 longitude=report.longitude,
+                depth=report.depth,
             )
         except sqlite3.Error:
             log.exception("Unable to persist received report")
